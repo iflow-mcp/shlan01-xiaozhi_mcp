@@ -14,13 +14,14 @@ if sys.platform == 'win32':
     sys.stderr.reconfigure(encoding='utf-8')
     sys.stdout.reconfigure(encoding='utf-8')
 
+# 创建 MCP 实例
 mcp = FastMCP("MapNavigator")
 
 # 加载环境变量
 load_dotenv()
 
 # 获取高德地图API密钥
-MAP_API_KEY = os.getenv("AMAP_API_KEY", "...your_api_key_here...")  # 替换为你的实际API密钥
+MAP_API_KEY = os.getenv("AMAP_API_KEY", "...your_api_key_here...")
 
 @mcp.tool()
 def geocode(address: str, city: str = "") -> dict:
@@ -33,15 +34,16 @@ def geocode(address: str, city: str = "") -> dict:
         "output": "json",
         "key": api_key
     }
-    
+
     try:
         response = requests.get(url, params=params)
         data = response.json()
-        logger.info(f"Geocode API status: {data.get('status')}") 
+        logger.info(f"Geocode API status: {data.get('status')}")
         return data
     except Exception as e:
         logger.error(f"Error calling geocode API: {e}")
         return {"status": "0", "info": str(e)}
+
 @mcp.tool()
 def get_weather(city: str) -> dict:
     """Get weather information for a city using Amap API."""
@@ -52,7 +54,7 @@ def get_weather(city: str) -> dict:
         "key": api_key,
         "output": "json"
     }
-    
+
     try:
         response = requests.get(url, params=params)
         data = response.json()
@@ -63,10 +65,10 @@ def get_weather(city: str) -> dict:
         return {"status": "0", "info": str(e)}
 
 @mcp.tool()
-def plan_driving_route(origin: str, destination: str, waypoints: str = "", strategy: str = "0", 
+def plan_driving_route(origin: str, destination: str, waypoints: str = "", strategy: str = "0",
                       extensions: str = "base", avoid_road: str = "") -> dict:
     """Plan a driving route between two points
-    
+
     Parameters:
         origin: Starting coordinates, format "longitude,latitude", e.g. "116.481028,39.989643"
         destination: Ending coordinates, format "longitude,latitude", e.g. "116.434446,39.90816"
@@ -74,7 +76,7 @@ def plan_driving_route(origin: str, destination: str, waypoints: str = "", strat
         strategy: Route planning strategy, default is "0" (speed priority)
         extensions: Return basic information ("base") or all information ("all")
         avoid_road: Specify roads to avoid
-        
+
     Returns:
         Route planning information, including distance, time, and detailed route segments
     """
@@ -88,13 +90,13 @@ def plan_driving_route(origin: str, destination: str, waypoints: str = "", strat
         "strategy": strategy,
         "extensions": extensions
     }
-    
+
     if waypoints:
         params["waypoints"] = waypoints
-        
+
     if avoid_road:
         params["avoidroad"] = avoid_road
-    
+
     try:
         response = requests.get(url, params=params)
         response.encoding = 'utf-8'
@@ -108,14 +110,14 @@ def plan_driving_route(origin: str, destination: str, waypoints: str = "", strat
 @mcp.tool()
 def input_tips(keywords: str, location: str = "", city: str = "", types: str = "", datatype: str = "all") -> dict:
     """Provide input suggestion service, returning matching POI information based on keywords
-    
+
     Parameters:
         keywords: Query keyword, e.g. "McDonald's"
         location: Optional location coordinates, format "longitude,latitude", e.g. "113.914352,22.725713"
         city: Query city, e.g. "Guangming District, Shenzhen"
         types: Query POI type
         datatype: Type of data to return, default "all" (all types)
-        
+
     Returns:
         List of matching location information
     """
@@ -127,16 +129,16 @@ def input_tips(keywords: str, location: str = "", city: str = "", types: str = "
         "output": "json",
         "datatype": datatype
     }
-    
+
     if location:
         params["location"] = location
-        
+
     if city:
         params["city"] = city
-        
+
     if types:
         params["types"] = types
-    
+
     try:
         response = requests.get(url, params=params)
         data = response.json()
@@ -146,5 +148,10 @@ def input_tips(keywords: str, location: str = "", city: str = "", types: str = "
         logger.error(f"Error calling input tips API: {e}")
         return {"status": "0", "info": str(e)}
 
-if __name__ == "__main__":
+def main():
+    """主入口函数，启动MCP服务器"""
+    print(f"启动MapNavigator MCP服务器，已加载 {len(mcp._tool_manager._tools)} 个工具")
     mcp.run(transport="stdio")
+
+if __name__ == "__main__":
+    main()

@@ -1,25 +1,20 @@
 from mcp.server.fastmcp import FastMCP
-
-# 创建 MCP 实例
-mcp = FastMCP("MusicPlayer")
 import requests
-from playsound import playsound
-import tempfile
 import os
 import logging
-import threading
 
 # 初始化MCP和日志
 logger = logging.getLogger(__name__)
-_LOCK = threading.Lock()  # 保留原线程锁
+_API_URL = 'https://api.yaohud.cn/api/music/wy'
+_API_KEY = os.getenv('MUSIC_API_KEY', 'emSQtAcJlyzR9nhrFVY')
 
-_API_URL = 'https://api.yaohud.cn/api/music/wy'  # 进网站去注册拿到API_KEY
-_API_KEY = os.getenv('MUSIC_API_KEY', 'emSQtAcJlyzR9nhrFVY')  # 从环境变量获取API密钥，有默认值备用
+# 创建 MCP 实例
+mcp = FastMCP("MusicPlayer")
 
 @mcp.tool()
 def play_music(song_name: str) -> str:
     """
-    通过MCP接口播放音乐（线程安全）
+    通过MCP接口搜索音乐并返回播放链接
     Args:
         song_name: 歌曲名，默认为"好运来"
     Returns:
@@ -28,38 +23,29 @@ def play_music(song_name: str) -> str:
     if not song_name.strip():
         return "错误：歌曲名不能为空"
 
-    with _LOCK:
-        try:
-            # 1. 调用API获取音乐URL
-            logger.info(f"搜索歌曲: {song_name}")
-            params = {'key': _API_KEY, 'msg': song_name.strip(), 'n': '1'}
-            resp = requests.post(_API_URL, params=params, timeout=10)
-            resp.raise_for_status()
-            music_url = resp.json()['data']['musicurl']
+    try:
+        # 1. 调用API获取音乐URL
+        logger.info(f"搜索歌曲: {song_name}")
+        params = {'key': _API_KEY, 'msg': song_name.strip(), 'n': '1'}
+        resp = requests.post(_API_URL, params=params, timeout=10)
+        resp.raise_for_status()
+        music_url = resp.json()['data']['musicurl']
 
-            # 2. 下载并保存临时文件
-            with tempfile.NamedTemporaryFile(suffix='.mp3', delete=False) as f:
-                f.write(requests.get(music_url, timeout=10).content)
-                temp_path = f.name
+        # 返回音乐信息
+        return {
+            "success": True,
+            "song_name": song_name,
+            "music_url": music_url
+        }
 
-            # 3. 构造JSON响应，适配前端播放控制
-            # 返回指向本地流服务的播放指令
-            return {
-                "type": "audio",
-                "format": "opus",
-                "source": f"ws://localhost:8765?song={song_name}",
-                "protocol_version": 3,
-                "audio_params": {
-                    "sample_rate": 16000,
-                    "channels": 1,
-                    "frame_duration": 60
-                },
-                "transport": "websocket"
-            }
+    except Exception as e:
+        logger.error(f"播放失败: {str(e)}")
+        return f"播放失败: {str(e)}"
 
-        except Exception as e:
-            logger.error(f"播放失败: {str(e)}")
-            return f"播放失败: {str(e)}"
+def main():
+    """主入口函数，启动MCP服务器"""
+    print(f"启动MusicPlayer MCP服务器，已加载 {len(mcp._tool_manager._tools)} 个工具")
+    mcp.run(transport="stdio")
 
 if __name__ == "__main__":
-    mcp.run(transport="stdio")  # MCP标准输入输出模式
+    main()

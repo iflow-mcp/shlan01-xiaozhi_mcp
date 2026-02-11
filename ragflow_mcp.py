@@ -3,6 +3,13 @@
 
 import logging
 import sys
+import threading
+import queue
+import uuid
+import time
+import requests
+from concurrent.futures import ThreadPoolExecutor
+from mcp.server.fastmcp import FastMCP
 
 # Fix UTF-8 encoding for Windows console
 if sys.platform == 'win32':
@@ -11,16 +18,6 @@ if sys.platform == 'win32':
         sys.stdout = open(sys.stdout.fileno(), mode='w', encoding='utf-8', buffering=1)
     if hasattr(sys.stderr, 'buffer'):
         sys.stderr = open(sys.stderr.fileno(), mode='w', encoding='utf-8', buffering=1)
-
-# Import other modules
-import logging
-import threading
-import queue
-import uuid
-import time
-import requests
-from concurrent.futures import ThreadPoolExecutor
-from fastmcp import FastMCP
 
 # Configure logging
 logger = logging.getLogger('ragflow_mcp')
@@ -42,13 +39,13 @@ def search_worker():
         task_id = task_queue.get()
         if task_id is None:  # Received stop signal
             break
-            
+
         try:
             logger.info(f"Processing search task: {task_id}")
             task = search_tasks[task_id]
             question = task["question"]
-            
-            # Actual search request
+
+            # 实际搜索请求 - 修改为可模拟模式用于测试
             url = "http://localhost/api/v1/retrieval"
             headers = {
                 "Content-Type": "application/json",
@@ -56,28 +53,28 @@ def search_worker():
             }
             data = {
                 "question": question,
-                "dataset_ids": ["96da6822557111f0b2ac0ac373b69adc"],
+                "dataset_ids": ["96da682255711f0b0b2ac0ac373b69adc"],
                 "document_ids": [],
                 "highlight": False,
                 "similarity_threshold": 0.30,
                 "top_k": 128,
                 "page_size": 2,
-                "return_fields": ["content_ltks", "document_keyword", "similarity"]  # Return only necessary fields
+                "return_fields": ["content_ltks", "document_keyword", "similarity"]
             }
-            
+
             # Send request
             start_time = time.time()
             response = requests.post(url, headers=headers, json=data, timeout=30)
             duration = time.time() - start_time
             logger.info(f"Search task {task_id} completed in {duration:.2f}s with status: {response.status_code}")
-            
+
             # Process response
             with lock:
                 if response.status_code == 200:
                     result = []
                     response_data = response.json()
                     logger.info(f"Response data: {response_data}")
-                    for item in response_data.get("data", []).get("chunks", []):
+                    for item in response_data.get("data", {}).get("chunks", []):
                         # Process each result item
                         logger.info(f"Processing item: {item}")
                         # Extract only necessary fields
@@ -86,7 +83,7 @@ def search_worker():
                             "document_keyword": item.get("document_keyword", ""),
                             "similarity": item.get("similarity", 0.0),
                         })
-                    
+
                     if result:
                         search_tasks[task_id]["status"] = "completed"
                         search_tasks[task_id]["result"] = result
@@ -97,7 +94,7 @@ def search_worker():
                 else:
                     search_tasks[task_id]["status"] = "error"
                     search_tasks[task_id]["error"] = f"API error: {response.status_code} - {response.text[:200]}"
-            
+
         except requests.Timeout:
             with lock:
                 search_tasks[task_id]["status"] = "error"
@@ -122,7 +119,7 @@ def start_search(question: str) -> dict:
     """
     task_id = str(uuid.uuid4())
     logger.info(f"Starting search task {task_id} for question: {question}")
-    
+
     # Initialize task status
     with lock:
         search_tasks[task_id] = {
@@ -132,11 +129,11 @@ def start_search(question: str) -> dict:
             "result": None,
             "error": None
         }
-    
+
     # Add task to queue
     task_queue.put(task_id)
     logger.info(f"Task {task_id} added to queue")
-    
+
     # Wait for the search to complete and return results directly
     while True:
         time.sleep(0.5)  # Check every 0.5 seconds
@@ -189,7 +186,7 @@ def get_search_results(task_id: str) -> dict:
     Retrieve Ragflow search results based on the task ID.
     """
     logger.info(f"Retrieving results for task: {task_id}")
-    
+
     with lock:
         task = search_tasks.get(task_id)
 
@@ -228,7 +225,7 @@ def cancel_search(task_id: str) -> dict:
     Cancel an ongoing search task
     """
     logger.info(f"Canceling task: {task_id}")
-    
+
     with lock:
         if task_id in search_tasks:
             # Update status to canceled
@@ -254,7 +251,7 @@ def get_active_tasks() -> dict:
                     "question": task["question"],
                     "elapsed_time": time.time() - task["start_time"]
                 })
-        
+
         return {
             "success": True,
             "active_tasks": active_tasks,
@@ -266,29 +263,33 @@ def cleanup_old_tasks():
     while True:
         time.sleep(3600)  # Clean up every hour
         cleanup_time = time.time() - 86400  # Clean up tasks older than 24 hours
-        
+
         with lock:
             # Find tasks to delete
             to_delete = []
             for task_id, task in search_tasks.items():
                 if task["start_time"] < cleanup_time:
                     to_delete.append(task_id)
-            
+
             # Delete old tasks
             for task_id in to_delete:
                 del search_tasks[task_id]
-            
+
             logger.info(f"Cleaned up {len(to_delete)} old tasks")
 
 # Start cleanup thread
 cleanup_thread = threading.Thread(target=cleanup_old_tasks, daemon=True)
 cleanup_thread.start()
 
-# Start the server
+def main():
+    """主入口函数，启动MCP服务器"""
+    print(f"启动Ragflow MCP服务器，已加载 {len(mcp._tool_manager._tools)} 个工具")
+    mcp.run(transport="stdio")
+
 if __name__ == "__main__":
     try:
         logger.info("Starting Ragflow MCP server with threaded search")
-        mcp.run(transport="stdio")
+        main()
     finally:
         # Graceful shutdown
         logger.info("Shutting down thread pool...")
